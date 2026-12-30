@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -129,3 +130,57 @@ def get_job(
         )
 
     return job
+
+
+@router.get(
+    "/{job_id}/result",
+    response_class=FileResponse,
+    responses={
+        404: {"description": "Job or result file not found"},
+        409: {"description": "Job has not completed successfully"},
+    },
+)
+def download_job_result(
+    job_id: UUID,
+    db: Annotated[Session, Depends(get_db)],
+):
+    job = db.get(Job, job_id)
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    if job.status != "COMPLETED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Job result is not ready; current status is {job.status}",
+        )
+
+    if job.output_file_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Completed job has no result file",
+        )
+
+    results_dir = (PROJECT_ROOT / "instance" / "results").resolve()
+    result_path = (PROJECT_ROOT / job.output_file_key).resolve()
+
+    if not result_path.is_relative_to(results_dir):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Result file not found",
+        )
+
+    if not result_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Result file not found",
+        )
+
+    return FileResponse(
+        path=result_path,
+        media_type="text/csv",
+        filename=f"taskflow-{job_id}.csv",
+    )
