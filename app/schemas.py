@@ -16,3 +16,14 @@ class JobStatusResponse(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     error_message: str | None
+
+
+class JobSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    job_id: UUID
+    job_type: str
+    status: str
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
