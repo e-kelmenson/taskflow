@@ -27,3 +27,14 @@ class JobSummaryResponse(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+class JobMetricsSummary(BaseModel):
+    total_jobs: int
+    pending_jobs: int
+    processing_jobs: int
+    retry_wait_jobs: int
+    completed_jobs: int
+    failed_jobs: int
+
+    

@@ -5,10 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.routes.jobs import router as jobs_router
+from app.routes.metrics import router as metrics_router
 
 app = FastAPI()
 
 app.include_router(jobs_router, prefix="/jobs", tags=["jobs"])
+app.include_router(metrics_router, prefix="/metrics", tags=["metrics"])
 
 @app.get("/health")
 def health_check():
