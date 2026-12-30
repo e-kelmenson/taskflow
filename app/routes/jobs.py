@@ -3,14 +3,15 @@ from uuid import UUID
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Job
-from app.schemas import JobStatusResponse
+from app.schemas import JobStatusResponse, JobSummaryResponse
 
 
 
@@ -184,3 +185,23 @@ def download_job_result(
         media_type="text/csv",
         filename=f"taskflow-{job_id}.csv",
     )
+
+
+@router.get(
+    "",
+    response_model=list[JobSummaryResponse],
+    summary="List jobs",
+)
+def list_jobs(
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    statement = (
+        select(Job)
+        .order_by(Job.created_at.desc(), Job.job_id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+
+    return db.scalars(statement).all()
