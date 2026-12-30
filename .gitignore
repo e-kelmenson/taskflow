@@ -3,5 +3,6 @@
 .venv/
 .vscode
 instance/
+instance/results/
 __pycache__/
 *.py[cod]

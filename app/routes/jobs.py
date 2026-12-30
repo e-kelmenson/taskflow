@@ -62,6 +62,7 @@ def submit_job(
     file: Annotated[UploadFile, File()],
     job_type: Annotated[JobType, Form()],
     db: Annotated[Session, Depends(get_db)],
+    group_by: Annotated[str | None, Form()] = None,
 ):
     filename = file.filename or ""
 
@@ -79,12 +80,22 @@ def submit_job(
 
     save_upload(file, file_path)
 
+    arguments: dict[str, str] = {}
+
+    if job_type == "csv_aggregate":
+        if not group_by or not group_by.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="group_by is required for CSV aggregation",
+            )
+        arguments["group_by"] = group_by.strip()
+
     job = Job(
         job_id=job_id,
         job_type=job_type,
         status="PENDING",
         input_file_key=relative_file_key.as_posix(),
-        arguments={},
+        arguments=arguments,
     )
 
     try:
