@@ -1,3 +1,4 @@
+import logging
 import uuid
 from uuid import UUID
 from pathlib import Path
@@ -16,6 +17,8 @@ from app.schemas import JobStatusResponse, JobSummaryResponse
 
 
 router = APIRouter()
+
+logger = logging.getLogger("taskflow.api.jobs")
 
 JobType = Literal["csv_validate", "csv_clean", "csv_aggregate"]
 
@@ -103,13 +106,34 @@ def submit_job(
     try:
         db.add(job)
         db.commit()
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
         db.rollback()
         file_path.unlink(missing_ok=True)
+
+        logger.error(
+            "Could not save submitted job",
+            extra={
+                "event": "job_submission_failed",
+                "job_id": str(job_id),
+                "job_type": job_type,
+                "error_type": type(exc).__name__,
+            },
+        )
+        
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not save job",
         )
+
+    logger.info(
+        "Job submitted",
+        extra={
+            "event": "job_submitted",
+            "job_id": str(job_id),
+            "job_type": job_type,
+            "status": "PENDING",
+        },
+    )
 
     return {
         "job_id": str(job_id),
