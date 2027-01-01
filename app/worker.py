@@ -11,6 +11,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import SessionLocal
+from app.logging_config import configure_logging
 from app.models import Job
 from app.processing.csv_aggregation import aggregate_csv
 from app.processing.csv_cleaning import clean_csv
@@ -84,6 +85,18 @@ def claim_next_job() -> ClaimedJob | None:
         )
 
         db.commit()
+
+        logger.info(
+            "Job claimed",
+            extra={
+                "event": "job_claimed",
+                "job_id": str(job.job_id),
+                "job_type": job.job_type,
+                "status": job.status,
+                "attempt_count": job.attempt_count,
+            },
+        )
+
         return claimed
 
 
@@ -161,29 +174,31 @@ def mark_completed(job_id: UUID, output_file_key: str) -> None:
         db.commit()
 
 
-def mark_failed_or_retry(job_id: UUID, message: str, retryable: bool) -> None:
+def mark_failed_or_retry(job_id: UUID, message: str, retryable: bool) -> tuple[str, int | None]:
+    retry_delay_seconds = None
     now = utc_now()
 
     with SessionLocal() as db:
         job = db.get(Job, job_id)
         if job is None:
-            return
+            raise RuntimeError(f"Job {job_id} disappeared while being processed")
 
         job.error_message = message
 
         if retryable and job.attempt_count < MAX_ATTEMPTS:
-            delay_seconds = min(
+            retry_delay_seconds = min(
                 RETRY_BASE_SECONDS * (2 ** (job.attempt_count - 1)),
                 RETRY_MAX_SECONDS,
             )
             job.status = "RETRY_WAIT"
-            job.next_attempt_at = now + timedelta(seconds=delay_seconds)
+            job.next_attempt_at = now + timedelta(seconds=retry_delay_seconds)
         else:
             job.status = "FAILED"
             job.finished_at = now
             job.next_attempt_at = None
 
         db.commit()
+        return job.status, retry_delay_seconds
 
 
 def run_once() -> bool:
@@ -192,43 +207,109 @@ def run_once() -> bool:
     if job is None:
         return False
 
+    processing_started = time.perf_counter()
+
     try:
         output_file_key = process_job(job)
     except (ValueError, csv.Error) as exc:
         # Bad input and unsupported operations won't improve with a retry.
         logger.info("Job %s failed validation", job.job_id)
-        mark_failed_or_retry(job.job_id, str(exc), retryable=False)
-    except FileNotFoundError:
-        logger.info("Job %s input file was not found", job.job_id)
-        mark_failed_or_retry(
-            job.job_id,
-            "Input file was not found",
-            retryable=False,
+        record_job_failure(
+            job, 
+            exc, 
+            retryable=False, 
+            processing_started=processing_started
         )
-    except OSError:
+    except FileNotFoundError as exc:
+        logger.info("Job %s input file was not found", job.job_id)
+        
+        record_job_failure(
+            job, 
+            exc, 
+            retryable=False,
+            processing_started=processing_started,
+        )
+    except OSError as exc:
         # A temporary file-system problem may succeed on a later attempt.
         logger.exception("I/O failure processing job %s", job.job_id)
-        mark_failed_or_retry(
-            job.job_id,
-            "Temporary file processing error",
+       
+        record_job_failure(
+            job,
+            exc,
             retryable=True,
+            processing_started=processing_started,
         )
-    except Exception:
+    except Exception as exc:
         # Unexpected bugs should be visible in logs and shouldn't loop forever.
         logger.exception("Unexpected error processing job %s", job.job_id)
-        mark_failed_or_retry(
-            job.job_id,
-            "Unexpected processing error",
+        
+        record_job_failure(
+            job,
+            exc,
             retryable=False,
+            processing_started=processing_started,
         )
     else:
         mark_completed(job.job_id, output_file_key)
 
+        duration_ms = round(
+            (time.perf_counter() - processing_started) * 1000,
+            2
+        )
+
+        logger.info(
+            "Job completed",
+            extra={
+                "event": "job_completed",
+                "job_id": str(job.job_id),
+                "job_type": job.job_type,
+                "status": "COMPLETED",
+                "attempt_count": job.attempt_count,
+                "duration_ms": duration_ms,
+            },
+        )
+
     return True
 
 
+def record_job_failure(
+    job: ClaimedJob,
+    exc: Exception,
+    retryable: bool,
+    processing_started: float,
+) -> None:
+    new_status, retry_delay_seconds = mark_failed_or_retry(
+        job.job_id,
+        str(exc),
+        retryable=retryable,
+    )
+
+    duration_ms = round(
+        (time.perf_counter() - processing_started) * 1000,
+        2
+    )
+
+    logger.warning(
+        "Job attempt ended unsuccessfully",
+        extra={
+            "event": (
+                "job_retry_scheduled"
+                if new_status == "RETRY_WAIT"
+                else "job_failed"
+            ),
+            "job_id": str(job.job_id),
+            "job_type": job.job_type,
+            "status": new_status,
+            "attempt_count": job.attempt_count,
+            "duration_ms": duration_ms,
+            "error_type": type(exc).__name__,
+            "retry_delay_seconds": retry_delay_seconds,
+        },
+    )
+
+
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    configure_logging()
     logger.info("TaskFlow local worker started")
 
     while True:

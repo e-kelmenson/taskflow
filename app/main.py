@@ -4,8 +4,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.logging_config import configure_logging
 from app.routes.jobs import router as jobs_router
 from app.routes.metrics import router as metrics_router
+
+
+
+configure_logging()
 
 app = FastAPI()
 
