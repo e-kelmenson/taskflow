@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TaskFlow Dashboard</title>
+    <link rel="stylesheet" href="/static/dashboard.css">
+    <script src="/static/dashboard.js" defer></script>
+</head>
+
+<body>
+    <main class="page">
+        <header class="page-header">
+            <div>
+                <p class="eyebrow">TaskFlow</p>
+                <h1>Job dashboard</h1>
+                <p class="subtitle">Local view of job activity and status.</p>
+            </div>
+            <button id="refresh-button" type="button">Refresh</button>
+        </header>
+
+        <p id="dashboard-message" class="message" aria-live="polite">
+            Loading dashboard…
+        </p>
+
+        <section aria-labelledby="metrics-heading">
+            <div class="section-heading">
+                <h2 id="metrics-heading">Job status</h2>
+                <span id="last-updated" class="muted"></span>
+            </div>
+            <div id="metrics" class="metrics-grid"></div>
+        </section>
+
+        <section aria-labelledby="jobs-heading">
+            <div class="section-heading">
+                <h2 id="jobs-heading">Recent jobs</h2>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Job ID</th>
+                            <th scope="col">Type</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Created</th>
+                            <th scope="col">Result</th>
+                        </tr>
+                    </thead>
+                    <tbody id="jobs-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+
+</html>

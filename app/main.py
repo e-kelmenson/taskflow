@@ -1,4 +1,7 @@
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -14,8 +17,19 @@ configure_logging()
 
 app = FastAPI()
 
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
 app.include_router(jobs_router, prefix="/jobs", tags=["jobs"])
 app.include_router(metrics_router, prefix="/metrics", tags=["metrics"])
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard():
+    return FileResponse(STATIC_DIR / "dashboard.html")
+
 
 @app.get("/health")
 def health_check():
