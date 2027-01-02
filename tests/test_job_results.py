@@ -69,7 +69,7 @@ def test_pending_job_has_no_result_yet(test_session_factory):
     assert response.status_code == 409
 
 
-def test_unknown_job_returns_404():
+def test_unknown_job_returns_404(test_session_factory):
     response = TestClient(app).get(f"/jobs/{uuid4()}/result")
 
     assert response.status_code == 404
